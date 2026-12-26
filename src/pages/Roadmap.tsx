@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -14,6 +13,7 @@ import {
 
 import { roadmap, totalWeeks } from "../data/roadmap";
 import type { Week } from "../data/roadmap";
+import TaskDetails from "../components/TaskDetails";
 
 const STORAGE_KEY = "researchtrack-completed-tasks";
 
@@ -23,6 +23,10 @@ export default function Roadmap() {
   const [searchTerm, setSearchTerm] = useState("");
   const [completedTasks, setCompletedTasks] = useState<string[]>([]);
   const [storageLoaded, setStorageLoaded] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -40,37 +44,29 @@ export default function Roadmap() {
 
   useEffect(() => {
     if (storageLoaded) {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(completedTasks)
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(completedTasks));
     }
   }, [completedTasks, storageLoaded]);
 
-  const allWeeks = useMemo(
-    () => roadmap.flatMap((stage) => stage.weeks),
-    []
-  );
+  const allWeeks = useMemo(() => roadmap.flatMap((stage) => stage.weeks), []);
 
   const currentWeek: Week =
     allWeeks.find((week) => week.id === selectedWeek) ?? allWeeks[0];
 
   const totalTasks = allWeeks.reduce(
     (total, week) => total + week.tasks.length,
-    0
+    0,
   );
 
   const completedCount = completedTasks.length;
 
   const overallProgress =
-    totalTasks === 0
-      ? 0
-      : Math.round((completedCount / totalTasks) * 100);
+    totalTasks === 0 ? 0 : Math.round((completedCount / totalTasks) * 100);
 
   const completedWeeks = allWeeks.filter((week) =>
     week.tasks.every((_, index) =>
-      completedTasks.includes(`${week.id}-${index}`)
-    )
+      completedTasks.includes(`${week.id}-${index}`),
+    ),
   ).length;
 
   const filteredRoadmap = roadmap
@@ -97,13 +93,13 @@ export default function Roadmap() {
     setCompletedTasks((previous) =>
       previous.includes(taskId)
         ? previous.filter((id) => id !== taskId)
-        : [...previous, taskId]
+        : [...previous, taskId],
     );
   }
 
   function getWeekProgress(week: Week) {
     const completed = week.tasks.filter((_, index) =>
-      completedTasks.includes(`${week.id}-${index}`)
+      completedTasks.includes(`${week.id}-${index}`),
     ).length;
 
     return Math.round((completed / week.tasks.length) * 100);
@@ -115,12 +111,10 @@ export default function Roadmap() {
     if (!stage) return 0;
 
     const tasks = stage.weeks.flatMap((week) =>
-      week.tasks.map((_, index) => `${week.id}-${index}`)
+      week.tasks.map((_, index) => `${week.id}-${index}`),
     );
 
-    const completed = tasks.filter((id) =>
-      completedTasks.includes(id)
-    ).length;
+    const completed = tasks.filter((id) => completedTasks.includes(id)).length;
 
     return Math.round((completed / tasks.length) * 100);
   }
@@ -129,7 +123,7 @@ export default function Roadmap() {
     setSelectedWeek(weekId);
 
     const stage = roadmap.find((item) =>
-      item.weeks.some((week) => week.id === weekId)
+      item.weeks.some((week) => week.id === weekId),
     );
 
     if (stage) {
@@ -144,8 +138,8 @@ export default function Roadmap() {
           <p className="section-eyebrow">YOUR 12-MONTH CURRICULUM</p>
           <h2>AI/ML Research Engineer Roadmap</h2>
           <p>
-            Follow the complete learning journey, track weekly
-            assignments and build your research portfolio.
+            Follow the complete learning journey, track weekly assignments and
+            build your research portfolio.
           </p>
         </div>
 
@@ -168,13 +162,17 @@ export default function Roadmap() {
 
         <div className="roadmap-stat-card">
           <span>Completed tasks</span>
-          <strong>{completedCount} / {totalTasks}</strong>
+          <strong>
+            {completedCount} / {totalTasks}
+          </strong>
           <small>Individual learning assignments</small>
         </div>
 
         <div className="roadmap-stat-card">
           <span>Completed weeks</span>
-          <strong>{completedWeeks} / {totalWeeks}</strong>
+          <strong>
+            {completedWeeks} / {totalWeeks}
+          </strong>
           <small>Weeks with all tasks completed</small>
         </div>
 
@@ -210,14 +208,8 @@ export default function Roadmap() {
               return (
                 <div className="stage-group" key={stage.id}>
                   <button
-                    className={`stage-toggle ${
-                      isExpanded ? "selected" : ""
-                    }`}
-                    onClick={() =>
-                      setExpandedStage(
-                        isExpanded ? 0 : stage.id
-                      )
-                    }
+                    className={`stage-toggle ${isExpanded ? "selected" : ""}`}
+                    onClick={() => setExpandedStage(isExpanded ? 0 : stage.id)}
                   >
                     <span className="stage-toggle-icon">
                       {isExpanded ? (
@@ -237,19 +229,15 @@ export default function Roadmap() {
                       </small>
                     </span>
 
-                    <span className="stage-progress-value">
-                      {progress}%
-                    </span>
+                    <span className="stage-progress-value">{progress}%</span>
                   </button>
 
                   {isExpanded && (
                     <div className="week-list">
                       {stage.weeks.map((week) => {
-                        const isSelected =
-                          selectedWeek === week.id;
+                        const isSelected = selectedWeek === week.id;
 
-                        const weekProgress =
-                          getWeekProgress(week);
+                        const weekProgress = getWeekProgress(week);
 
                         return (
                           <button
@@ -263,9 +251,7 @@ export default function Roadmap() {
                               {String(week.id).padStart(2, "0")}
                             </span>
 
-                            <span className="week-nav-title">
-                              {week.title}
-                            </span>
+                            <span className="week-nav-title">{week.title}</span>
 
                             <span className="week-nav-progress">
                               {weekProgress === 100 ? (
@@ -284,9 +270,7 @@ export default function Roadmap() {
             })}
 
             {filteredRoadmap.length === 0 && (
-              <p className="roadmap-no-results">
-                No matching topics found.
-              </p>
+              <p className="roadmap-no-results">No matching topics found.</p>
             )}
           </div>
         </aside>
@@ -350,36 +334,33 @@ export default function Roadmap() {
             </div>
 
             <p className="assignment-instruction">
-              Complete these tasks as you progress through the week.
-              Your progress is saved in this browser.
+              Complete these tasks as you progress through the week. Your
+              progress is saved in this browser.
             </p>
 
             <div className="assignment-list">
               {currentWeek.tasks.map((task, index) => {
                 const taskId = `${currentWeek.id}-${index}`;
-                const isCompleted =
-                  completedTasks.includes(taskId);
+                const isCompleted = completedTasks.includes(taskId);
 
                 return (
                   <button
                     key={taskId}
                     className={`assignment-item ${
                       isCompleted ? "completed" : ""
-                    }`}
-                    onClick={() =>
-                      toggleTask(currentWeek.id, index)
-                    }
+                    } ${selectedTask?.id === taskId ? "selected" : ""}`}
+                    onClick={() => {
+                      setSelectedTask({
+                        id: taskId,
+                        title: task,
+                      });
+                      toggleTask(currentWeek.id, index);
+                    }}
                   >
                     {isCompleted ? (
-                      <CheckCircle2
-                        size={20}
-                        className="assignment-check"
-                      />
+                      <CheckCircle2 size={20} className="assignment-check" />
                     ) : (
-                      <Circle
-                        size={20}
-                        className="assignment-unchecked"
-                      />
+                      <Circle size={20} className="assignment-unchecked" />
                     )}
 
                     <span>{task}</span>
@@ -388,6 +369,13 @@ export default function Roadmap() {
               })}
             </div>
           </section>
+
+          {selectedTask && (
+            <TaskDetails
+              taskId={selectedTask.id}
+              taskTitle={selectedTask.title}
+            />
+          )}
 
           <section className="deliverable-card">
             <div className="deliverable-icon">
@@ -434,8 +422,8 @@ export default function Roadmap() {
       <div className="roadmap-time-note">
         <Clock3 size={16} />
         <span>
-          Suggested study time: 1–2 hours per day. Adjust the
-          schedule according to your progress.
+          Suggested study time: 1–2 hours per day. Adjust the schedule according
+          to your progress.
         </span>
       </div>
     </div>
