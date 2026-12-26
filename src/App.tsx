@@ -1,8 +1,10 @@
+
 import { useState } from "react";
 
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./pages/Dashboard";
+import Roadmap from "./pages/Roadmap";
 
 import type { Page } from "./components/Sidebar";
 
@@ -20,18 +22,21 @@ export default function App() {
         <Header pageTitle={activePage} />
 
         <div className="page-container">
-          {activePage === "Dashboard" ? (
-            <Dashboard />
-          ) : (
-            <div className="coming-soon">
-              <h2>{activePage}</h2>
+          {activePage === "Dashboard" && <Dashboard />}
 
-              <p>
-                This section is under development. We will build it
-                as part of the roadmap tracker.
-              </p>
-            </div>
-          )}
+          {activePage === "Roadmap" && <Roadmap />}
+
+          {activePage !== "Dashboard" &&
+            activePage !== "Roadmap" && (
+              <div className="coming-soon">
+                <h2>{activePage}</h2>
+
+                <p>
+                  This section is under development. We will build it
+                  as part of the ResearchTrack AI workspace.
+                </p>
+              </div>
+            )}
         </div>
       </main>
     </div>
