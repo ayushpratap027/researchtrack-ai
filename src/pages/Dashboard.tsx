@@ -1,3 +1,7 @@
+
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
 import {
   Target,
   CheckCircle2,
@@ -9,40 +13,164 @@ import {
 } from "lucide-react";
 
 import ProgressCard from "../components/ProgressCard";
+import { getDashboardData } from "../lib/dashboardService";
+import type { DashboardData } from "../lib/dashboardService";
+import { roadmap, totalWeeks } from "../data/roadmap";
 
 export default function Dashboard() {
-  const stages = [
-    {
-      number: "01",
-      name: "Programming & ML Foundations",
-      weeks: "Weeks 1–8",
-    },
-    {
-      number: "02",
-      name: "Deep Learning & Research",
-      weeks: "Weeks 9–16",
-    },
-    {
-      number: "03",
-      name: "Transformers & LLMs",
-      weeks: "Weeks 17–24",
-    },
-    {
-      number: "04",
-      name: "RAG & AI Agents",
-      weeks: "Weeks 25–32",
-    },
-    {
-      number: "05",
-      name: "MLOps & AI Engineering",
-      weeks: "Weeks 33–42",
-    },
-    {
-      number: "06",
-      name: "GPU Computing & Research",
-      weeks: "Weeks 43–52",
-    },
-  ];
+  const navigate = useNavigate();
+
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Fetch dashboard statistics from Supabase.
+  useEffect(() => {
+    let active = true;
+
+    async function loadDashboard() {
+      try {
+        const result = await getDashboardData();
+
+        if (active) {
+          setData(result);
+          setError("");
+        }
+      } catch (err) {
+        console.error("Unable to load dashboard:", err);
+
+        if (active) {
+          setError(
+            "Unable to load dashboard data. Please refresh the page."
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadDashboard();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="dashboard">
+        <section className="welcome-section">
+          <div>
+            <p className="section-eyebrow">
+              YOUR PROGRESS AT A GLANCE
+            </p>
+            <h2>Welcome back!</h2>
+            <p>Loading your learning progress...</p>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="dashboard">
+        <section className="welcome-section">
+          <div>
+            <h2>Dashboard unavailable</h2>
+            <p>{error || "Unable to retrieve your progress."}</p>
+            <button
+              className="text-button"
+              onClick={() => window.location.reload()}
+            >
+              Retry <ArrowRight size={16} />
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // Calculate total and completed tasks.
+  const allWeeks = roadmap.flatMap((stage) => stage.weeks);
+
+  const totalTasks = allWeeks.reduce(
+    (total, week) => total + week.tasks.length,
+    0
+  );
+
+  const completedTasks = allWeeks.reduce(
+    (total, week) =>
+      total +
+      week.tasks.filter(
+        (_, index) =>
+          data.taskStatuses[`${week.id}-${index}`] === "Completed"
+      ).length,
+    0
+  );
+
+  const overallProgress =
+    totalTasks > 0
+      ? Math.round((completedTasks / totalTasks) * 100)
+      : 0;
+
+  // A week is completed only when all its tasks are completed.
+  const completedWeeks = allWeeks.filter(
+    (week) =>
+      week.tasks.length > 0 &&
+      week.tasks.every(
+        (_, index) =>
+          data.taskStatuses[`${week.id}-${index}`] === "Completed"
+      )
+  ).length;
+
+  // Find the first week that still has unfinished tasks.
+  const currentWeek =
+    allWeeks.find((week) =>
+      week.tasks.some(
+        (_, index) =>
+          data.taskStatuses[`${week.id}-${index}`] !== "Completed"
+      )
+    ) || allWeeks[allWeeks.length - 1];
+
+  const currentStage = roadmap.find((stage) =>
+    stage.weeks.some((week) => week.id === currentWeek?.id)
+  );
+
+  const currentTask = currentWeek?.tasks.find(
+    (_, index) =>
+      data.taskStatuses[`${currentWeek.id}-${index}`] !== "Completed"
+  );
+
+  // Calculate progress and status for each stage.
+  const getStageDetails = (stage: (typeof roadmap)[number]) => {
+    const stageTasks = stage.weeks.flatMap((week) =>
+      week.tasks.map((_, index) => ({
+        taskId: `${week.id}-${index}`,
+      }))
+    );
+
+    const completed = stageTasks.filter(
+      (task) => data.taskStatuses[task.taskId] === "Completed"
+    ).length;
+
+    const percentage =
+      stageTasks.length > 0
+        ? Math.round((completed / stageTasks.length) * 100)
+        : 0;
+
+    let status = "Upcoming";
+
+    if (completed === stageTasks.length && stageTasks.length > 0) {
+      status = "Completed";
+    } else if (completed > 0) {
+      status = "In Progress";
+    }
+
+    return { percentage, status };
+  };
 
   return (
     <div className="dashboard">
@@ -69,43 +197,51 @@ export default function Dashboard() {
           <div>
             <h2>Learning Overview</h2>
             <p>
-              Track your progress across the 52-week roadmap.
+              Track your progress across the {totalWeeks}-week roadmap.
             </p>
           </div>
 
-          <span className="status-pill">Week 1 · Day 1</span>
+          <span className="status-pill">
+            {completedWeeks === totalWeeks
+              ? "Roadmap Completed"
+              : `Week ${currentWeek?.id || 1}`}
+          </span>
         </div>
 
         <div className="progress-grid">
           <ProgressCard
             title="Overall Roadmap"
-            value="0%"
-            description="52 weeks of learning"
-            progress={0}
+            value={`${overallProgress}%`}
+            description={`${completedTasks} of ${totalTasks} tasks completed`}
+            progress={overallProgress}
             icon={<Target size={21} />}
           />
 
           <ProgressCard
             title="Completed Weeks"
-            value="0 / 52"
+            value={`${completedWeeks} / ${totalWeeks}`}
             description="Your weekly milestones"
-            progress={0}
+            progress={Math.round(
+              (completedWeeks / totalWeeks) * 100
+            )}
             icon={<CheckCircle2 size={21} />}
           />
 
           <ProgressCard
             title="Projects"
-            value="0 / 7"
-            description="Practical portfolio projects"
-            progress={0}
+            value={`${data.completedProjects} / ${data.totalProjects}`}
+            description="Completed portfolio projects"
+            progress={Math.round(
+              (data.completedProjects / data.totalProjects) * 100
+            )}
             icon={<FolderKanban size={21} />}
           />
 
           <ProgressCard
-            title="Research Papers"
-            value="0"
-            description="Papers tracked and reviewed"
-            progress={0}
+            title="Research Ideas"
+            value={String(data.researchIdeas)}
+            description="Ideas recorded in your journal"
+            progress={data.researchIdeas > 0 ? 100 : 0}
             icon={<BookOpen size={21} />}
           />
         </div>
@@ -118,7 +254,10 @@ export default function Dashboard() {
             <p>Your next milestone in the roadmap.</p>
           </div>
 
-          <button className="text-button">
+          <button
+            className="text-button"
+            onClick={() => navigate("/roadmap")}
+          >
             View roadmap <ArrowRight size={16} />
           </button>
         </div>
@@ -130,17 +269,20 @@ export default function Dashboard() {
 
           <div className="learning-content">
             <span className="learning-tag">
-              STAGE 1 · FOUNDATIONS
+              {currentStage?.title || "LEARNING ROADMAP"}
             </span>
 
             <h3>
-              Week 1: Software Engineering & Python Foundations
+              Week {currentWeek?.id}: {currentWeek?.title}
             </h3>
 
-            <p>
-              Set up your development environment and strengthen
-              your programming foundations.
-            </p>
+            <p>{currentWeek?.focus}</p>
+
+            {currentTask && (
+              <p>
+                <strong>Next task:</strong> {currentTask}
+              </p>
+            )}
 
             <div className="learning-meta">
               <span>
@@ -148,13 +290,23 @@ export default function Dashboard() {
               </span>
 
               <span>
-                <CheckCircle2 size={15} /> Day 1
+                <CheckCircle2 size={15} />{" "}
+                {currentWeek?.tasks.filter(
+                  (_, index) =>
+                    data.taskStatuses[
+                      `${currentWeek.id}-${index}`
+                    ] === "Completed"
+                ).length || 0}{" "}
+                / {currentWeek?.tasks.length || 0} tasks completed
               </span>
             </div>
           </div>
 
-          <button className="learning-action">
-            Start learning <ArrowRight size={17} />
+          <button
+            className="learning-action"
+            onClick={() => navigate("/roadmap")}
+          >
+            Continue learning <ArrowRight size={17} />
           </button>
         </div>
       </section>
@@ -170,20 +322,31 @@ export default function Dashboard() {
         </div>
 
         <div className="stages-grid">
-          {stages.map((stage) => (
-            <div className="stage-card" key={stage.number}>
-              <span className="stage-number">
-                {stage.number}
-              </span>
+          {roadmap.map((stage) => {
+            const details = getStageDetails(stage);
 
-              <div>
-                <h3>{stage.name}</h3>
-                <p>{stage.weeks}</p>
+            return (
+              <div className="stage-card" key={stage.id}>
+                <span className="stage-number">
+                  {String(stage.id).padStart(2, "0")}
+                </span>
+
+                <div>
+                  <h3>{stage.title}</h3>
+
+                  <p>
+                    Weeks {stage.startWeek}–{stage.endWeek}
+                  </p>
+
+                  <p>{details.percentage}% complete</p>
+                </div>
+
+                <span className="stage-status">
+                  {details.status}
+                </span>
               </div>
-
-              <span className="stage-status">Upcoming</span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

@@ -1,11 +1,12 @@
 
 import { useEffect, useState } from "react";
-
-type ProjectStatus =
-  | "Not Started"
-  | "In Progress"
-  | "Completed"
-  | "On Hold";
+import {
+  getAllProjectProgress,
+  saveProjectProgress,
+  saveProjectMilestone,
+  type ProjectProgress,
+  type ProjectStatus,
+} from "../lib/projectService";
 
 interface Project {
   id: number;
@@ -13,12 +14,6 @@ interface Project {
   stage: string;
   description: string;
   milestones: string[];
-}
-
-interface ProjectProgress {
-  status: ProjectStatus;
-  completedMilestones: number[];
-  notes: string;
 }
 
 const projects: Project[] = [
@@ -129,33 +124,97 @@ const projects: Project[] = [
   },
 ];
 
-const STORAGE_KEY = "researchtrack-project-progress";
-
 const defaultProgress: ProjectProgress = {
   status: "Not Started",
   completedMilestones: [],
   notes: "",
 };
 
-function loadProgress(): Record<number, ProjectProgress> {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : {};
-  } catch {
-    return {};
-  }
-}
-
 export default function Projects() {
-  const [progress, setProgress] =
-    useState<Record<number, ProjectProgress>>(loadProgress);
+  const [progress, setProgress] = useState<
+    Record<number, ProjectProgress>
+  >({});
 
-  const [selectedProject, setSelectedProject] =
-    useState<number>(1);
+  const [selectedProject, setSelectedProject] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [saveMessage, setSaveMessage] = useState(
+    "Loading project data..."
+  );
+  const [loadError, setLoadError] = useState("");
 
+  // Load project data from Supabase.
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-  }, [progress]);
+    let active = true;
+
+    async function loadProjects() {
+      try {
+        const data = await getAllProjectProgress();
+
+        if (active) {
+          setProgress(data);
+          setSaveMessage("All changes are saved to your account.");
+        }
+      } catch (error) {
+        console.error("Unable to load projects:", error);
+
+        if (active) {
+          setLoadError(
+            "Unable to load project data. Please refresh the page."
+          );
+          setSaveMessage("Unable to load project data.");
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadProjects();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Automatically save project status and notes.
+  useEffect(() => {
+    if (loading || loadError) return;
+
+    const projectIds = Object.keys(progress).map(Number);
+
+    if (projectIds.length === 0) return;
+
+    setSaveMessage("Saving changes...");
+
+    const timeout = setTimeout(async () => {
+      try {
+        await Promise.all(
+          projectIds.map((projectId) => {
+            const projectProgress = progress[projectId];
+
+            return saveProjectProgress(projectId, {
+              status: projectProgress.status,
+              notes: projectProgress.notes,
+            });
+          })
+        );
+
+        setSaveMessage("All changes are saved to your account.");
+      } catch (error) {
+        console.error("Unable to save project data:", error);
+        setSaveMessage(
+          "Unable to save changes. Please try again."
+        );
+      }
+    }, 600);
+
+    return () => clearTimeout(timeout);
+  }, [progress, loading, loadError]);
+
+  const getProjectData = (projectId: number): ProjectProgress => {
+    return progress[projectId] || defaultProgress;
+  };
 
   const updateProject = (
     projectId: number,
@@ -164,15 +223,56 @@ export default function Projects() {
     setProgress((previous) => ({
       ...previous,
       [projectId]: {
-        ...(previous[projectId] || defaultProgress),
+        ...defaultProgress,
+        ...(previous[projectId] || {}),
         ...updates,
       },
     }));
   };
 
+  const toggleMilestone = async (
+    projectId: number,
+    milestoneIndex: number
+  ) => {
+    const current = getProjectData(projectId);
+
+    const isCompleted =
+      current.completedMilestones.includes(milestoneIndex);
+
+    const updatedMilestones = isCompleted
+      ? current.completedMilestones.filter(
+          (item) => item !== milestoneIndex
+        )
+      : [...current.completedMilestones, milestoneIndex];
+
+    // Update the UI immediately.
+    updateProject(projectId, {
+      completedMilestones: updatedMilestones,
+    });
+
+    try {
+      await saveProjectMilestone(
+        projectId,
+        milestoneIndex,
+        !isCompleted
+      );
+    } catch (error) {
+      console.error("Unable to save milestone:", error);
+
+      // Revert the UI if the database save fails.
+      updateProject(projectId, {
+        completedMilestones: current.completedMilestones,
+      });
+
+      setSaveMessage(
+        "Unable to save milestone. Please try again."
+      );
+    }
+  };
+
   const getProjectProgress = (project: Project) => {
     const completed =
-      progress[project.id]?.completedMilestones || [];
+      getProjectData(project.id).completedMilestones;
 
     return Math.round(
       (completed.length / project.milestones.length) * 100
@@ -181,19 +281,48 @@ export default function Projects() {
 
   const completedProjects = projects.filter(
     (project) =>
-      (progress[project.id]?.status || "Not Started") ===
-      "Completed"
+      getProjectData(project.id).status === "Completed"
+  ).length;
+
+  const inProgressProjects = projects.filter(
+    (project) =>
+      getProjectData(project.id).status === "In Progress"
   ).length;
 
   const activeProject = projects.find(
     (project) => project.id === selectedProject
   )!;
 
-  const activeProgress =
-    progress[activeProject.id] || defaultProgress;
+  const activeProgress = getProjectData(activeProject.id);
 
   const activeMilestones =
-    activeProgress.completedMilestones || [];
+    activeProgress.completedMilestones;
+
+  if (loading) {
+    return (
+      <div className="projects-page">
+        <div className="page-heading">
+          <div>
+            <h1>Project Tracker</h1>
+            <p>Loading your projects from Supabase...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="projects-page">
+        <div className="page-heading">
+          <div>
+            <h1>Project Tracker</h1>
+            <p>{loadError}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="projects-page">
@@ -219,14 +348,7 @@ export default function Projects() {
 
         <div className="project-summary-card">
           <span>In Progress</span>
-          <strong>
-            {
-              projects.filter(
-                (project) =>
-                  progress[project.id]?.status === "In Progress"
-              ).length
-            }
-          </strong>
+          <strong>{inProgressProjects}</strong>
         </div>
       </div>
 
@@ -236,8 +358,7 @@ export default function Projects() {
 
           {projects.map((project) => {
             const percentage = getProjectProgress(project);
-            const status =
-              progress[project.id]?.status || "Not Started";
+            const status = getProjectData(project.id).status;
 
             return (
               <button
@@ -275,6 +396,7 @@ export default function Projects() {
               <span className="project-stage-label">
                 {activeProject.stage}
               </span>
+
               <h2>{activeProject.title}</h2>
               <p>{activeProject.description}</p>
             </div>
@@ -288,7 +410,10 @@ export default function Projects() {
           </div>
 
           <div className="project-field">
-            <label htmlFor="project-status">Project Status</label>
+            <label htmlFor="project-status">
+              Project Status
+            </label>
+
             <select
               id="project-status"
               value={activeProgress.status}
@@ -307,46 +432,43 @@ export default function Projects() {
 
           <div className="project-milestones">
             <h3>Project Milestones</h3>
-            <p>
-              Mark each milestone when you finish it.
-            </p>
+            <p>Mark each milestone when you finish it.</p>
 
-            {activeProject.milestones.map((milestone, index) => {
-              const isCompleted =
-                activeMilestones.includes(index);
+            {activeProject.milestones.map(
+              (milestone, index) => {
+                const isCompleted =
+                  activeMilestones.includes(index);
 
-              return (
-                <label
-                  key={index}
-                  className={`project-milestone ${
-                    isCompleted ? "completed" : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isCompleted}
-                    onChange={() => {
-                      const updated = isCompleted
-                        ? activeMilestones.filter(
-                            (item) => item !== index
-                          )
-                        : [...activeMilestones, index];
+                return (
+                  <label
+                    key={index}
+                    className={`project-milestone ${
+                      isCompleted ? "completed" : ""
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isCompleted}
+                      onChange={() =>
+                        toggleMilestone(
+                          activeProject.id,
+                          index
+                        )
+                      }
+                    />
 
-                      updateProject(activeProject.id, {
-                        completedMilestones: updated,
-                      });
-                    }}
-                  />
-                  <span>{milestone}</span>
-                </label>
-              );
-            })}
+                    <span>{milestone}</span>
+                  </label>
+                );
+              }
+            )}
           </div>
 
           <div className="project-field">
             <label htmlFor="project-notes">
               Project Notes and Observations
             </label>
+
             <textarea
               id="project-notes"
               rows={6}
@@ -361,7 +483,7 @@ export default function Projects() {
           </div>
 
           <p className="project-save-message">
-            Changes are saved automatically in this browser.
+            {saveMessage}
           </p>
         </div>
       </div>

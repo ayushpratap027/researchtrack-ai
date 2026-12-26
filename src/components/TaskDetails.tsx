@@ -1,299 +1,353 @@
 
 import { useEffect, useState } from "react";
+
 import {
   CalendarDays,
   MessageSquare,
   StickyNote,
-  Save,
   Plus,
+  Trash2,
+  Cloud,
+  LoaderCircle,
 } from "lucide-react";
 
-interface Comment {
-  id: string;
-  text: string;
-  date: string;
-}
-
-interface TaskRecord {
-  status: string;
-  startDate: string;
-  completionDate: string;
-  notes: string;
-  comments: Comment[];
-}
+import {
+  getTaskRecord,
+  saveTaskRecord,
+  addTaskComment,
+  deleteTaskComment,
+  defaultTaskRecord,
+  type TaskRecord,
+  type TaskStatus,
+} from "../lib/taskService";
 
 interface TaskDetailsProps {
   taskId: string;
   taskTitle: string;
 }
 
-const STORAGE_PREFIX = "researchtrack-task-details-";
-
-const emptyRecord: TaskRecord = {
-  status: "Not Started",
-  startDate: "",
-  completionDate: "",
-  notes: "",
-  comments: [],
-};
-
-function getToday(): string {
-  const date = new Date();
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60000)
-    .toISOString()
-    .slice(0, 10);
-}
-
 export default function TaskDetails({
   taskId,
   taskTitle,
 }: TaskDetailsProps) {
-  const [record, setRecord] = useState<TaskRecord>(emptyRecord);
+  const [record, setRecord] =
+    useState<TaskRecord>(defaultTaskRecord);
+
   const [newComment, setNewComment] = useState("");
-  const [loaded, setLoaded] = useState(false);
-  const [savedMessage, setSavedMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
+  // Load task data from Supabase.
   useEffect(() => {
-    setLoaded(false);
+    let active = true;
 
-    try {
-      const saved = localStorage.getItem(
-        STORAGE_PREFIX + taskId
-      );
+    async function loadTask() {
+      setLoading(true);
+      setError("");
 
-      if (saved) {
-        setRecord({
-          ...emptyRecord,
-          ...JSON.parse(saved),
-        });
-      } else {
-        setRecord(emptyRecord);
+      try {
+        const data = await getTaskRecord(taskId);
+
+        if (active) {
+          setRecord(data);
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load task details."
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
-    } catch (error) {
-      console.error("Could not load task details:", error);
-      setRecord(emptyRecord);
     }
 
-    setLoaded(true);
-    setSavedMessage("");
+    loadTask();
+
+    return () => {
+      active = false;
+    };
   }, [taskId]);
 
+  // Automatically save task details.
   useEffect(() => {
-    if (!loaded) return;
+    if (loading || error) return;
 
-    localStorage.setItem(
-      STORAGE_PREFIX + taskId,
-      JSON.stringify(record)
-    );
+    const timeout = window.setTimeout(async () => {
+      setSaving(true);
 
-    setSavedMessage("Saved automatically");
-  }, [record, taskId, loaded]);
+      try {
+        await saveTaskRecord(taskId, record);
+        setMessage("Saved to Supabase");
+        setError("");
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to save task details."
+        );
+        setMessage("");
+      } finally {
+        setSaving(false);
+      }
+    }, 600);
 
-  function updateField(
-    field: keyof TaskRecord,
-    value: string
-  ) {
-    setRecord((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
-  }
+    return () => window.clearTimeout(timeout);
+  }, [record, taskId, loading]);
 
-  function changeStatus(status: string) {
+  function updateStatus(status: TaskStatus) {
+    const today = new Date().toISOString().slice(0, 10);
+
     setRecord((previous) => ({
       ...previous,
       status,
-      completionDate:
-        status === "Completed"
-          ? previous.completionDate || getToday()
-          : previous.completionDate,
       startDate:
         status !== "Not Started"
-          ? previous.startDate || getToday()
+          ? previous.startDate || today
           : previous.startDate,
+      completionDate:
+        status === "Completed"
+          ? previous.completionDate || today
+          : "",
     }));
   }
 
-  function addComment() {
-    const trimmedComment = newComment.trim();
+  async function handleAddComment() {
+    if (!newComment.trim()) return;
 
-    if (!trimmedComment) return;
+    setError("");
 
-    const comment: Comment = {
-      id: `${Date.now()}`,
-      text: trimmedComment,
-      date: getToday(),
-    };
+    try {
+      const comment = await addTaskComment(
+        taskId,
+        newComment.trim()
+      );
 
-    setRecord((previous) => ({
-      ...previous,
-      comments: [...previous.comments, comment],
-    }));
+      setRecord((previous) => ({
+        ...previous,
+        comments: [...previous.comments, comment],
+      }));
 
-    setNewComment("");
+      setNewComment("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to add comment."
+      );
+    }
   }
 
-  function deleteComment(commentId: string) {
-    setRecord((previous) => ({
-      ...previous,
-      comments: previous.comments.filter(
-        (comment) => comment.id !== commentId
-      ),
-    }));
+  async function handleDeleteComment(id: string) {
+    setError("");
+
+    try {
+      await deleteTaskComment(id);
+
+      setRecord((previous) => ({
+        ...previous,
+        comments: previous.comments.filter(
+          (comment) => comment.id !== id
+        ),
+      }));
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to delete comment."
+      );
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="task-details-panel">
+        <p>Loading task details from Supabase...</p>
+      </div>
+    );
   }
 
   return (
     <div className="task-details-panel">
       <div className="task-details-heading">
         <div>
-          <span className="task-details-eyebrow">
-            PERSONAL TASK RECORD
-          </span>
-          <h3>{taskTitle}</h3>
-          <p>
-            Record your progress, observations and learning.
-          </p>
+          <h3>Task Details</h3>
+          <p>{taskTitle}</p>
         </div>
 
         <div className="task-save-indicator">
-          <Save size={15} />
-          <span>{savedMessage || "Ready"}</span>
+          {saving ? (
+            <>
+              <LoaderCircle size={14} />
+              Saving...
+            </>
+          ) : (
+            <>
+              <Cloud size={14} />
+              {message || "Connected to Supabase"}
+            </>
+          )}
         </div>
       </div>
 
-      <section className="task-detail-section">
-        <h4>Task status</h4>
+      {error && (
+        <div className="auth-error">
+          {error}
+        </div>
+      )}
+
+      <div className="task-detail-section">
+        <label htmlFor="task-status">Task Status</label>
 
         <select
+          id="task-status"
+          className="task-status-select"
           value={record.status}
           onChange={(event) =>
-            changeStatus(event.target.value)
+            updateStatus(event.target.value as TaskStatus)
           }
-          className="task-status-select"
         >
-          <option value="Not Started">Not Started</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Completed">Completed</option>
-          <option value="Needs Revision">Needs Revision</option>
+          <option>Not Started</option>
+          <option>In Progress</option>
+          <option>Completed</option>
+          <option>Needs Revision</option>
         </select>
-      </section>
+      </div>
 
-      <section className="task-detail-section">
-        <div className="task-detail-section-title">
-          <CalendarDays size={17} />
-          <h4>Task dates</h4>
+      <div className="task-detail-section">
+        <div className="task-details-heading">
+          <h4>
+            <CalendarDays size={16} />
+            Important Dates
+          </h4>
         </div>
 
         <div className="task-date-grid">
-          <label>
-            <span>Start date</span>
+          <div>
+            <label htmlFor="task-start-date">Start Date</label>
             <input
+              id="task-start-date"
               type="date"
               value={record.startDate}
               onChange={(event) =>
-                updateField("startDate", event.target.value)
+                setRecord((previous) => ({
+                  ...previous,
+                  startDate: event.target.value,
+                }))
               }
             />
-          </label>
+          </div>
 
-          <label>
-            <span>Completion date</span>
+          <div>
+            <label htmlFor="task-completion-date">
+              Completion Date
+            </label>
             <input
+              id="task-completion-date"
               type="date"
               value={record.completionDate}
               onChange={(event) =>
-                updateField(
-                  "completionDate",
-                  event.target.value
-                )
+                setRecord((previous) => ({
+                  ...previous,
+                  completionDate: event.target.value,
+                }))
               }
             />
-          </label>
+          </div>
         </div>
-      </section>
+      </div>
 
-      <section className="task-detail-section">
-        <div className="task-detail-section-title">
-          <StickyNote size={17} />
-          <h4>My learning notes</h4>
-        </div>
+      <div className="task-detail-section">
+        <h4>
+          <StickyNote size={16} />
+          Learning Notes
+        </h4>
 
         <textarea
           className="task-notes-input"
+          rows={5}
+          placeholder="Record what you learned, important concepts, problems, and observations..."
           value={record.notes}
           onChange={(event) =>
-            updateField("notes", event.target.value)
+            setRecord((previous) => ({
+              ...previous,
+              notes: event.target.value,
+            }))
           }
-          placeholder="Write what you learned, important concepts, doubts, code observations, mistakes, or things to revise..."
-          rows={6}
         />
-      </section>
+      </div>
 
-      <section className="task-detail-section">
-        <div className="task-detail-section-title">
-          <MessageSquare size={17} />
-          <h4>Comments and observations</h4>
-          <span className="task-comment-count">
-            {record.comments.length}
-          </span>
-        </div>
+      <div className="task-detail-section">
+        <h4>
+          <MessageSquare size={16} />
+          Comments and Updates
+        </h4>
 
         <div className="task-comment-input-row">
           <input
             type="text"
+            className="task-comment-input"
+            placeholder="Add an update or comment..."
             value={newComment}
             onChange={(event) =>
               setNewComment(event.target.value)
             }
             onKeyDown={(event) => {
-              if (event.key === "Enter") addComment();
+              if (event.key === "Enter") {
+                handleAddComment();
+              }
             }}
-            placeholder="Add a comment or observation..."
           />
 
           <button
             type="button"
-            onClick={addComment}
+            onClick={handleAddComment}
             disabled={!newComment.trim()}
-            aria-label="Add comment"
           >
-            <Plus size={17} />
+            <Plus size={16} />
             Add
           </button>
         </div>
 
         <div className="task-comments-list">
           {record.comments.length === 0 ? (
-            <p className="task-no-comments">
-              No comments yet. Add your first observation above.
+            <p className="task-storage-note">
+              No comments yet.
             </p>
           ) : (
             record.comments.map((comment) => (
-              <div
-                className="task-comment"
-                key={comment.id}
-              >
-                <div className="task-comment-content">
+              <div key={comment.id} className="task-comment">
+                <div>
                   <p>{comment.text}</p>
-                  <span>{comment.date}</span>
+                  <span>
+                    {new Date(comment.date).toLocaleString()}
+                  </span>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => deleteComment(comment.id)}
+                  onClick={() =>
+                    handleDeleteComment(comment.id)
+                  }
                   aria-label="Delete comment"
                 >
-                  Delete
+                  <Trash2 size={15} />
                 </button>
               </div>
             ))
           )}
         </div>
-      </section>
+      </div>
 
       <p className="task-storage-note">
-        Your task details are saved automatically in this browser.
+        Your task details and comments are stored in your
+        Supabase account.
       </p>
     </div>
   );

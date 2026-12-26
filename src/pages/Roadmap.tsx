@@ -14,39 +14,50 @@ import {
 import { roadmap, totalWeeks } from "../data/roadmap";
 import type { Week } from "../data/roadmap";
 import TaskDetails from "../components/TaskDetails";
-
-const STORAGE_KEY = "researchtrack-completed-tasks";
+import {
+  getAllTaskProgress,
+  saveTaskRecord,
+  type TaskStatus,
+} from "../lib/taskService";
 
 export default function Roadmap() {
   const [expandedStage, setExpandedStage] = useState<number>(1);
   const [selectedWeek, setSelectedWeek] = useState<number>(1);
   const [searchTerm, setSearchTerm] = useState("");
-  const [completedTasks, setCompletedTasks] = useState<string[]>([]);
-  const [storageLoaded, setStorageLoaded] = useState(false);
+  const [taskStatuses, setTaskStatuses] = useState<
+    Record<string, TaskStatus>
+  >({});
+  const [progressLoading, setProgressLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState<{
     id: string;
     title: string;
   } | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+    let active = true;
 
-      if (saved) {
-        setCompletedTasks(JSON.parse(saved));
+    async function loadProgress() {
+      try {
+        const statuses = await getAllTaskProgress();
+
+        if (active) {
+          setTaskStatuses(statuses);
+        }
+      } catch (error) {
+        console.error("Unable to load roadmap progress:", error);
+      } finally {
+        if (active) {
+          setProgressLoading(false);
+        }
       }
-    } catch (error) {
-      console.error("Could not load saved roadmap progress:", error);
     }
 
-    setStorageLoaded(true);
+    loadProgress();
+
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    if (storageLoaded) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(completedTasks));
-    }
-  }, [completedTasks, storageLoaded]);
 
   const allWeeks = useMemo(() => roadmap.flatMap((stage) => stage.weeks), []);
 
@@ -58,14 +69,16 @@ export default function Roadmap() {
     0,
   );
 
-  const completedCount = completedTasks.length;
+  const completedCount = Object.values(taskStatuses).filter(
+    (status) => status === "Completed",
+  ).length;
 
   const overallProgress =
     totalTasks === 0 ? 0 : Math.round((completedCount / totalTasks) * 100);
 
   const completedWeeks = allWeeks.filter((week) =>
     week.tasks.every((_, index) =>
-      completedTasks.includes(`${week.id}-${index}`),
+      taskStatuses[`${week.id}-${index}`] === "Completed",
     ),
   ).length;
 
@@ -87,19 +100,59 @@ export default function Roadmap() {
     }))
     .filter((stage) => stage.weeks.length > 0);
 
-  function toggleTask(weekId: number, taskIndex: number) {
+  async function toggleTask(
+    weekId: number,
+    taskIndex: number
+  ) {
     const taskId = `${weekId}-${taskIndex}`;
 
-    setCompletedTasks((previous) =>
-      previous.includes(taskId)
-        ? previous.filter((id) => id !== taskId)
-        : [...previous, taskId],
-    );
+    const currentStatus =
+      taskStatuses[taskId] || "Not Started";
+
+    const nextStatus: TaskStatus =
+      currentStatus === "Completed"
+        ? "Not Started"
+        : "Completed";
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    const updatedRecord = {
+      status: nextStatus,
+      startDate:
+        nextStatus === "Completed"
+          ? today
+          : "",
+      completionDate:
+        nextStatus === "Completed"
+          ? today
+          : "",
+      notes: "",
+    };
+
+    // Update the UI immediately.
+    setTaskStatuses((previous) => ({
+      ...previous,
+      [taskId]: nextStatus,
+    }));
+
+    try {
+      await saveTaskRecord(taskId, updatedRecord);
+    } catch (error) {
+      console.error("Unable to save task progress:", error);
+
+      // Restore the previous status if saving fails.
+      setTaskStatuses((previous) => ({
+        ...previous,
+        [taskId]: currentStatus,
+      }));
+
+      alert("Unable to save progress. Please try again.");
+    }
   }
 
   function getWeekProgress(week: Week) {
     const completed = week.tasks.filter((_, index) =>
-      completedTasks.includes(`${week.id}-${index}`),
+      taskStatuses[`${week.id}-${index}`] === "Completed",
     ).length;
 
     return Math.round((completed / week.tasks.length) * 100);
@@ -114,7 +167,9 @@ export default function Roadmap() {
       week.tasks.map((_, index) => `${week.id}-${index}`),
     );
 
-    const completed = tasks.filter((id) => completedTasks.includes(id)).length;
+    const completed = tasks.filter(
+      (id) => taskStatuses[id] === "Completed",
+    ).length;
 
     return Math.round((completed / tasks.length) * 100);
   }
@@ -341,20 +396,23 @@ export default function Roadmap() {
             <div className="assignment-list">
               {currentWeek.tasks.map((task, index) => {
                 const taskId = `${currentWeek.id}-${index}`;
-                const isCompleted = completedTasks.includes(taskId);
+                const isCompleted =
+                  taskStatuses[taskId] === "Completed";
 
                 return (
                   <button
                     key={taskId}
+                    disabled={progressLoading}
                     className={`assignment-item ${
                       isCompleted ? "completed" : ""
                     } ${selectedTask?.id === taskId ? "selected" : ""}`}
                     onClick={() => {
+                      toggleTask(currentWeek.id, index);
+
                       setSelectedTask({
                         id: taskId,
                         title: task,
                       });
-                      toggleTask(currentWeek.id, index);
                     }}
                   >
                     {isCompleted ? (
