@@ -2,7 +2,6 @@ import {
   LayoutDashboard,
   Map,
   FolderKanban,
-  BookOpen,
   NotebookPen,
   Settings,
   BrainCircuit,
@@ -12,7 +11,6 @@ export type Page =
   | "Dashboard"
   | "Roadmap"
   | "Projects"
-  | "Research Papers"
   | "Journal"
   | "Settings";
 
@@ -25,7 +23,6 @@ const navigation = [
   { name: "Dashboard", icon: LayoutDashboard },
   { name: "Roadmap", icon: Map },
   { name: "Projects", icon: FolderKanban },
-  { name: "Research Papers", icon: BookOpen },
   { name: "Journal", icon: NotebookPen },
 ] as const;
 

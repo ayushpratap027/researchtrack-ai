@@ -13,11 +13,14 @@ export interface ProjectProgress {
   notes: string;
 }
 
-const defaultProjectProgress: ProjectProgress = {
-  status: "Not Started",
-  completedMilestones: [],
-  notes: "",
-};
+// Always create a NEW object and a NEW array.
+function createDefaultProjectProgress(): ProjectProgress {
+  return {
+    status: "Not Started",
+    completedMilestones: [],
+    notes: "",
+  };
+}
 
 async function getUserId(): Promise<string> {
   const {
@@ -57,24 +60,34 @@ export async function getAllProjectProgress(): Promise<
   // Load project status and notes.
   for (const project of projectsResult.data || []) {
     result[project.project_id] = {
-      ...defaultProjectProgress,
       status: project.status as ProjectStatus,
+      completedMilestones: [],
       notes: project.notes || "",
     };
   }
 
   // Load completed milestones.
   for (const milestone of milestonesResult.data || []) {
-    if (!result[milestone.project_id]) {
-      result[milestone.project_id] = {
-        ...defaultProjectProgress,
-      };
+    const projectId = milestone.project_id;
+    const milestoneIndex = milestone.milestone_index;
+
+    if (!result[projectId]) {
+      result[projectId] = createDefaultProjectProgress();
     }
 
-    if (milestone.is_completed) {
-      result[milestone.project_id].completedMilestones.push(
-        milestone.milestone_index
+    if (
+      milestone.is_completed &&
+      Number.isInteger(milestoneIndex) &&
+      milestoneIndex >= 0
+    ) {
+      // Set prevents duplicate milestone indexes.
+      const completed = new Set(
+        result[projectId].completedMilestones
       );
+
+      completed.add(milestoneIndex);
+
+      result[projectId].completedMilestones = Array.from(completed);
     }
   }
 
@@ -111,6 +124,10 @@ export async function saveProjectMilestone(
   isCompleted: boolean
 ): Promise<void> {
   const userId = await getUserId();
+
+  if (!Number.isInteger(milestoneIndex) || milestoneIndex < 0) {
+    throw new Error("Invalid milestone index.");
+  }
 
   // Ensure the parent project exists before saving its milestone.
   const { error: projectError } = await supabase

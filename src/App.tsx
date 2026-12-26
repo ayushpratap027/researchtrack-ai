@@ -1,6 +1,6 @@
 
 import {
-  BrowserRouter,
+  HashRouter,
   Navigate,
   Route,
   Routes,
@@ -120,10 +120,10 @@ function AuthenticatedRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <AuthProvider>
         <AuthenticatedRoutes />
       </AuthProvider>
-    </BrowserRouter>
+    </HashRouter>
   );
 }
