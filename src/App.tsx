@@ -5,6 +5,8 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./pages/Dashboard";
 import Roadmap from "./pages/Roadmap";
+import Projects from "./pages/Projects";
+import Journal from "./pages/Journal";
 
 import type { Page } from "./components/Sidebar";
 
@@ -23,6 +25,10 @@ export default function App() {
 
         <div className="page-container">
           {activePage === "Dashboard" && <Dashboard />}
+
+          {activePage === "Projects" && <Projects />}
+          
+          {activePage === "Journal" && <Journal />}
 
           {activePage === "Roadmap" && <Roadmap />}
 
